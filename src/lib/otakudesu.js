@@ -1,8 +1,8 @@
 import { supabase } from './supabase'
 
-// Episode lists and video players for the admin-only "Nonton" tab, from this
-// site's own /api/watch (see server/watchHandler.js), which checks the login
-// sent along with every request.
+// Episode lists and video players for the "Nonton" tab, from this site's own
+// /api/watch (see server/watchHandler.js), which checks the login sent along
+// with every request.
 
 // the server reads Otakudesu on demand and retries a slow answer itself, so
 // give it time before giving up
@@ -30,8 +30,6 @@ export function watchErrorMessage(error, fallback) {
   switch (error?.code) {
     case 'unauthenticated':
       return 'Sesi login kamu udah habis. Login lagi ya.'
-    case 'forbidden':
-      return 'Fitur ini cuma buat admin.'
     case 'upstream_blocked':
       return 'Otakudesu menolak permintaan dari server ini.'
     default:

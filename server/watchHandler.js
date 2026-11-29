@@ -2,10 +2,7 @@ import { createHash } from 'node:crypto'
 import { getCatalog, getDetail, getEpisode, getMirror, WatchError } from './otakudesu.js'
 
 // The "Nonton" API: GET /api/watch?op=catalog | detail | episode | mirror.
-// Every request must carry the Supabase login of an admin. Hiding the tab is
-// only cosmetic — this check is what keeps it private.
-
-const REQUIRED_ROLE = 'admin'
+// Every request must carry a valid Supabase login, whatever its role.
 
 const OPERATIONS = {
   catalog: () => getCatalog(),
@@ -27,20 +24,19 @@ function failure(status, code, message) {
 }
 
 // a player page triggers several calls in a row; re-asking Supabase for each
-// would double their time. Short, so a role or ban change applies quickly.
-const ROLE_TTL_MS = 60 * 1000
-const MAX_ROLES = 500
+// would double their time. Short, so a sign-out or ban applies quickly.
+const LOGIN_TTL_MS = 60 * 1000
+const MAX_LOGINS = 500
 
 export function createWatchHandler({ supabaseUrl, supabaseAnonKey }) {
-  const roles = new Map()
+  const logins = new Map()
 
-  // the caller's role, or null when the token isn't a valid login. Asking
-  // Supabase (rather than decoding the token here) also covers signed-out
-  // sessions, bans, and roles changed since the token was issued.
-  async function roleOf(token) {
+  // does the token belong to a valid login? Asking Supabase (rather than
+  // decoding the token here) also covers signed-out sessions and bans.
+  async function isLoggedIn(token) {
     const key = createHash('sha256').update(token).digest('hex')
-    const known = roles.get(key)
-    if (known && known.expiresAt > Date.now()) return known.role
+    const known = logins.get(key)
+    if (known && known.expiresAt > Date.now()) return known.valid
 
     const res = await fetch(`${supabaseUrl}/auth/v1/user`, {
       headers: { apikey: supabaseAnonKey, Authorization: `Bearer ${token}` },
@@ -48,12 +44,11 @@ export function createWatchHandler({ supabaseUrl, supabaseAnonKey }) {
     })
     if (res.status >= 500) throw new Error(`Supabase auth answered ${res.status}`)
     const user = res.ok ? await res.json() : null
-    // app_metadata only: user_metadata can be edited by the user themselves
-    const role = user?.id ? (user.app_metadata?.role ?? 'user') : null
+    const valid = Boolean(user?.id)
 
-    if (roles.size >= MAX_ROLES) roles.clear()
-    roles.set(key, { role, expiresAt: Date.now() + ROLE_TTL_MS })
-    return role
+    if (logins.size >= MAX_LOGINS) logins.clear()
+    logins.set(key, { valid, expiresAt: Date.now() + LOGIN_TTL_MS })
+    return valid
   }
 
   return async function handle(request) {
@@ -64,14 +59,13 @@ export function createWatchHandler({ supabaseUrl, supabaseAnonKey }) {
     const token = request.headers.get('authorization')?.match(/^Bearer\s+(\S+)$/i)?.[1]
     if (!token) return failure(401, 'unauthenticated', 'Login required')
 
-    let role
+    let loggedIn
     try {
-      role = await roleOf(token)
+      loggedIn = await isLoggedIn(token)
     } catch {
       return failure(503, 'auth_unavailable', 'Could not verify login')
     }
-    if (!role) return failure(401, 'unauthenticated', 'Login required')
-    if (role !== REQUIRED_ROLE) return failure(403, 'forbidden', 'Admins only')
+    if (!loggedIn) return failure(401, 'unauthenticated', 'Login required')
 
     const params = new URL(request.url, 'http://localhost').searchParams
     const op = params.get('op') ?? ''

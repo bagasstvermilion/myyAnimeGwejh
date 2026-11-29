@@ -1,5 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import {
+  Link,
+  useLocation,
   useParams,
   useNavigate,
   useSearchParams,
@@ -18,12 +20,12 @@ import AnimeThemes from "../components/AnimeThemes";
 import { useAuth } from "../context/AuthContext";
 import PhotoLightbox from "../components/dialog/PhotoLightbox";
 
-// admins only, so nobody else needs to download it
+// only downloaded once its tab is opened
 const WatchAnime = lazy(() => import("../components/WatchAnime"));
 
 const DETAIL_TABS = [
   { key: "deskripsi", label: "Deskripsi" },
-  { key: "nonton", label: "Nonton", adminOnly: true },
+  { key: "nonton", label: "Nonton" },
   { key: "character", label: "Character" },
   { key: "lagu", label: "Soundtrack" },
 ];
@@ -80,10 +82,10 @@ export default function AnimeDetail() {
   // character's detail page and back — otherwise the browser-back restores
   // this page fresh and silently resets the tab to "deskripsi"
   const [searchParams, setSearchParams] = useSearchParams();
-  const { role } = useAuth();
-  const tabs = DETAIL_TABS.filter((t) => !t.adminOnly || role === "admin");
+  const location = useLocation();
+  const { user, isLoading: isAuthLoading } = useAuth();
   const rawTab = searchParams.get("tab");
-  const tab = tabs.some((t) => t.key === rawTab) ? rawTab : "deskripsi";
+  const tab = DETAIL_TABS.some((t) => t.key === rawTab) ? rawTab : "deskripsi";
 
   const { data, isLoading, isError } = useQuery({
     queryKey: ["anime", id],
@@ -508,7 +510,7 @@ export default function AnimeDetail() {
           button onto a line of its own. */}
       <div className="mt-8 flex items-center gap-2 px-2 sm:px-0">
         <div className="-my-1 flex min-w-0 flex-1 items-center gap-2 overflow-x-auto py-1 [scrollbar-width:none]">
-          {tabs.map((t) => (
+          {DETAIL_TABS.map((t) => (
             <button
               key={t.key}
               type="button"
@@ -689,22 +691,39 @@ export default function AnimeDetail() {
         </div>
       )}
 
-      {/* episodes + player — only fetched once this tab is opened */}
+      {/* episodes + player — only fetched once this tab is opened. Any role
+          may watch, but /api/watch does need a login. */}
       {tab === "nonton" && (
         <div className="mt-6 px-2 sm:px-0">
-          <Suspense fallback={<Spinner label="Mencari episode..." />}>
-            <WatchAnime
-              key={anime.mal_id}
-              anime={anime}
-              episodeSlug={searchParams.get("ep")}
-              onSelectEpisode={(ep) =>
-                setSearchParams(
-                  ep ? { tab: "nonton", ep } : { tab: "nonton" },
-                  { replace: true },
-                )
-              }
-            />
-          </Suspense>
+          {isAuthLoading ? (
+            <Spinner label="Mencari episode..." />
+          ) : user ? (
+            <Suspense fallback={<Spinner label="Mencari episode..." />}>
+              <WatchAnime
+                key={anime.mal_id}
+                anime={anime}
+                episodeSlug={searchParams.get("ep")}
+                onSelectEpisode={(ep) =>
+                  setSearchParams(
+                    ep ? { tab: "nonton", ep } : { tab: "nonton" },
+                    { replace: true },
+                  )
+                }
+              />
+            </Suspense>
+          ) : (
+            <div className="py-10 text-center text-sm text-zinc-500">
+              <p>Login dulu buat nonton anime ini.</p>
+              <Link
+                to="/login"
+                state={{ from: location }}
+                style={gradientBorderStyle()}
+                className="mt-3 inline-block rounded-full px-4 py-1.5 font-medium text-zinc-900 transition hover:opacity-80"
+              >
+                Masuk
+              </Link>
+            </div>
+          )}
         </div>
       )}
 
