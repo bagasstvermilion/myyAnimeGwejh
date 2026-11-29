@@ -1,25 +1,21 @@
-import { defineConfig, loadEnv } from 'vite'
+import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
-import { createWatchHandler } from './server/watchHandler.js'
+import { handleWatch } from './server/watchHandler.js'
 
 // Vercel runs api/watch.js in production; `npm run dev` has no functions, so
 // this serves the same handler at the same address
-function watchApi(env) {
+function watchApi() {
   return {
     name: 'watch-api',
     configureServer(server) {
-      const handle = createWatchHandler({
-        supabaseUrl: env.VITE_SUPABASE_URL,
-        supabaseAnonKey: env.VITE_SUPABASE_ANON_KEY,
-      })
-
       server.middlewares.use('/api/watch', async (req, res, next) => {
         if (req.method !== 'GET') return next()
         try {
-          const response = await handle(
+          const response = await handleWatch(
             new Request(new URL(req.originalUrl, 'http://localhost'), {
-              headers: { authorization: req.headers.authorization ?? '' },
+              // as Vercel does, for the rate limit
+              headers: { 'x-forwarded-for': req.socket.remoteAddress ?? '' },
             }),
           )
           res.statusCode = response.status
@@ -34,9 +30,9 @@ function watchApi(env) {
 }
 
 // https://vite.dev/config/
-export default defineConfig(({ mode }) => ({
-  plugins: [react(), tailwindcss(), watchApi(loadEnv(mode, process.cwd()))],
+export default defineConfig({
+  plugins: [react(), tailwindcss(), watchApi()],
   server: {
     host: true,
   },
-}))
+})

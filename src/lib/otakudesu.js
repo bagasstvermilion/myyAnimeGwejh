@@ -1,19 +1,12 @@
-import { supabase } from './supabase'
-
 // Episode lists and video players for the "Nonton" tab, from this site's own
-// /api/watch (see server/watchHandler.js), which checks the login sent along
-// with every request.
+// /api/watch (see server/watchHandler.js).
 
 // the server reads Otakudesu on demand and retries a slow answer itself, so
 // give it time before giving up
 const TIMEOUT_MS = 55000
 
 async function apiFetch(params) {
-  const { data } = await supabase.auth.getSession()
-  const token = data.session?.access_token
-
   const res = await fetch(`/api/watch?${new URLSearchParams(params)}`, {
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
     signal: AbortSignal.timeout(TIMEOUT_MS),
   })
   const json = await res.json().catch(() => null)
@@ -28,10 +21,10 @@ async function apiFetch(params) {
 // what went wrong, in words that say what to do about it
 export function watchErrorMessage(error, fallback) {
   switch (error?.code) {
-    case 'unauthenticated':
-      return 'Sesi login kamu udah habis. Login lagi ya.'
     case 'upstream_blocked':
       return 'Otakudesu menolak permintaan dari server ini.'
+    case 'rate_limited':
+      return 'Kebanyakan permintaan. Tunggu sebentar terus coba lagi ya.'
     default:
       return fallback
   }
@@ -106,6 +99,8 @@ export async function resolveBestMirror(mirrors) {
       if (player.embeddable) return player
       fallback ??= player
     } catch (error) {
+      // the next server would be turned away just the same
+      if (error.code === 'rate_limited') throw error
       lastError = error
     }
   }

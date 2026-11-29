@@ -272,7 +272,11 @@ export async function findTitle(anime, { match, related }, loadDetail) {
 
   for (const entry of related) {
     if (entry.slug === match?.slug) continue
-    const detail = await loadDetail(entry.slug).catch(() => null)
+    const detail = await loadDetail(entry.slug).catch((error) => {
+      // says nothing about this entry: skipping it could end in "not available"
+      if (error?.code === 'rate_limited') throw error
+      return null
+    })
     if (!detail) continue
     if (isSameSeason(anime, detail)) return { slug: entry.slug, ruledOut }
     // a nearby date may still be right: Otakudesu often files both halves of

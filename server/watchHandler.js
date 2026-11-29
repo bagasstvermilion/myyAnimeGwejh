@@ -1,82 +1,74 @@
-import { createHash } from 'node:crypto'
 import { getCatalog, getDetail, getEpisode, getMirror, WatchError } from './otakudesu.js'
+import { createRateLimiter, visitorKey } from './rateLimit.js'
 
 // The "Nonton" API: GET /api/watch?op=catalog | detail | episode | mirror.
-// Every request must carry a valid Supabase login, whatever its role.
+// Open to everyone, no login needed.
 
+const MINUTE = 60
+const HOUR = 60 * MINUTE
+const DAY = 24 * HOUR
+
+// `param` is the only other parameter an operation takes. `cache` (seconds) is
+// how long Vercel's CDN may answer by itself: up to `fresh` as is, then up to
+// `stale` more while it fetches a new copy in the background. Without it
+// nothing is kept: a mirror's player URL can expire.
 const OPERATIONS = {
-  catalog: () => getCatalog(),
-  detail: (params) => getDetail(params.get('slug')),
-  episode: (params) => getEpisode(params.get('slug')),
-  mirror: (params) => getMirror(params.get('content')),
+  catalog: { run: () => getCatalog(), cache: { fresh: HOUR, stale: DAY } },
+  detail: { run: getDetail, param: 'slug', cache: { fresh: 5 * MINUTE, stale: 10 * MINUTE } },
+  episode: { run: getEpisode, param: 'slug', cache: { fresh: 5 * MINUTE, stale: 10 * MINUTE } },
+  mirror: { run: getMirror, param: 'content' },
 }
 
-// private: answers depend on who's asking, so no CDN or shared cache may keep
-// one and hand it to somebody else
+// opening an episode takes about 5 requests, so this leaves room for several
+// people behind one address (campus wifi, mobile carriers). Answers from the
+// CDN never get here and don't count.
+const takeRequest = createRateLimiter({ capacity: 60, refillPerSecond: 1 })
+
 const HEADERS = {
-  'Cache-Control': 'private, no-store',
+  'Cache-Control': 'no-store',
   'X-Content-Type-Options': 'nosniff',
   'X-Robots-Tag': 'noindex',
 }
 
-function failure(status, code, message) {
-  return Response.json({ error: message, code }, { status, headers: HEADERS })
+function failure(status, code, message, headers) {
+  return Response.json({ error: message, code }, { status, headers: { ...HEADERS, ...headers } })
 }
 
-// a player page triggers several calls in a row; re-asking Supabase for each
-// would double their time. Short, so a sign-out or ban applies quickly.
-const LOGIN_TTL_MS = 60 * 1000
-const MAX_LOGINS = 500
+function success(data, cache) {
+  const headers = { ...HEADERS }
+  if (cache) {
+    // max-age=0: only the CDN keeps it, browsers always ask
+    headers['Cache-Control'] =
+      `public, max-age=0, s-maxage=${cache.fresh}, stale-while-revalidate=${cache.stale}`
+  }
+  return Response.json({ data }, { headers })
+}
 
-export function createWatchHandler({ supabaseUrl, supabaseAnonKey }) {
-  const logins = new Map()
+// the CDN keeps one copy per full URL, so an extra or repeated parameter would
+// be a way around it
+function hasOnly(params, names) {
+  const keys = [...params.keys()]
+  return keys.length === names.length && names.every((name) => keys.includes(name))
+}
 
-  // does the token belong to a valid login? Asking Supabase (rather than
-  // decoding the token here) also covers signed-out sessions and bans.
-  async function isLoggedIn(token) {
-    const key = createHash('sha256').update(token).digest('hex')
-    const known = logins.get(key)
-    if (known && known.expiresAt > Date.now()) return known.valid
+export async function handleWatch(request) {
+  const wait = takeRequest(visitorKey(request))
+  if (wait) return failure(429, 'rate_limited', 'Too many requests', { 'Retry-After': String(wait) })
 
-    const res = await fetch(`${supabaseUrl}/auth/v1/user`, {
-      headers: { apikey: supabaseAnonKey, Authorization: `Bearer ${token}` },
-      signal: AbortSignal.timeout(10000),
-    })
-    if (res.status >= 500) throw new Error(`Supabase auth answered ${res.status}`)
-    const user = res.ok ? await res.json() : null
-    const valid = Boolean(user?.id)
+  const params = new URL(request.url, 'http://localhost').searchParams
+  const op = params.get('op') ?? ''
+  if (!Object.hasOwn(OPERATIONS, op)) return failure(400, 'bad_request', 'Unknown op')
 
-    if (logins.size >= MAX_LOGINS) logins.clear()
-    logins.set(key, { valid, expiresAt: Date.now() + LOGIN_TTL_MS })
-    return valid
+  const { run, param, cache } = OPERATIONS[op]
+  if (!hasOnly(params, param ? ['op', param] : ['op'])) {
+    return failure(400, 'bad_request', 'Unexpected parameters')
   }
 
-  return async function handle(request) {
-    if (!supabaseUrl || !supabaseAnonKey) {
-      return failure(500, 'not_configured', 'Server is not configured')
-    }
-
-    const token = request.headers.get('authorization')?.match(/^Bearer\s+(\S+)$/i)?.[1]
-    if (!token) return failure(401, 'unauthenticated', 'Login required')
-
-    let loggedIn
-    try {
-      loggedIn = await isLoggedIn(token)
-    } catch {
-      return failure(503, 'auth_unavailable', 'Could not verify login')
-    }
-    if (!loggedIn) return failure(401, 'unauthenticated', 'Login required')
-
-    const params = new URL(request.url, 'http://localhost').searchParams
-    const op = params.get('op') ?? ''
-    if (!Object.hasOwn(OPERATIONS, op)) return failure(400, 'bad_request', 'Unknown op')
-
-    try {
-      return Response.json({ data: await OPERATIONS[op](params) }, { headers: HEADERS })
-    } catch (error) {
-      if (error instanceof WatchError) return failure(error.status, error.code, error.message)
-      console.error('[watch]', error)
-      return failure(500, 'internal', 'Internal error')
-    }
+  try {
+    return success(await run(params.get(param)), cache)
+  } catch (error) {
+    if (error instanceof WatchError) return failure(error.status, error.code, error.message)
+    console.error('[watch]', error)
+    return failure(500, 'internal', 'Internal error')
   }
 }
