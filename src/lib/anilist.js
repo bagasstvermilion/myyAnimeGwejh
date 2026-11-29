@@ -137,6 +137,20 @@ function mapCharacterEdge(edge) {
   }
 }
 
+// official places to watch, one per site (AniList lists some sites several
+// times: per season, dub/sub, channel...). The links are user-submitted, so
+// anything that isn't http(s) is dropped.
+function mapStreamingLinks(links) {
+  const bySite = new Map()
+  for (const link of links ?? []) {
+    if (link.type !== 'STREAMING' || link.isDisabled || !/^https?:\/\//i.test(link.url ?? '')) {
+      continue
+    }
+    if (!bySite.has(link.site)) bySite.set(link.site, { site: link.site, url: link.url })
+  }
+  return [...bySite.values()]
+}
+
 const CHARACTER_NODE_FIELDS = `
   id
   name {
@@ -186,6 +200,10 @@ function normalize(media) {
     genres: media.genres?.map((name) => ({ mal_id: name, name })) ?? [],
     synopsis: stripHtml(media.description),
     studios: media.studios?.nodes ?? [],
+    synonyms: media.synonyms ?? [],
+    streamingLinks: mapStreamingLinks(media.externalLinks),
+    year: media.startDate?.year ?? null,
+    startDate: media.startDate ?? null,
     source: enumLabel(SOURCE_LABELS, media.source),
     duration: media.duration ? `${media.duration} min per ep` : null,
     rank: allTimeRank,
@@ -401,6 +419,13 @@ export async function getAnimeById(id) {
     query ($id: Int) {
       Media(id: $id, type: ANIME) {
         ${MEDIA_FIELDS}
+        synonyms
+        externalLinks {
+          site
+          url
+          type
+          isDisabled
+        }
         characters(sort: [ROLE, FAVOURITES_DESC], perPage: 25) {
           pageInfo {
             hasNextPage

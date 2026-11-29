@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import {
   useParams,
   useNavigate,
@@ -17,8 +17,12 @@ import WatchlistButton from "../components/WatchlistButton";
 import AnimeThemes from "../components/AnimeThemes";
 import PhotoLightbox from "../components/dialog/PhotoLightbox";
 
+// only downloaded once its tab is opened
+const WatchAnime = lazy(() => import("../components/WatchAnime"));
+
 const DETAIL_TABS = [
   { key: "deskripsi", label: "Deskripsi" },
+  { key: "nonton", label: "Nonton" },
   { key: "character", label: "Character" },
   { key: "lagu", label: "Soundtrack" },
 ];
@@ -679,6 +683,25 @@ export default function AnimeDetail() {
               Belum ada data karakter.
             </p>
           )}
+        </div>
+      )}
+
+      {/* episodes + player — only fetched once this tab is opened */}
+      {tab === "nonton" && (
+        <div className="mt-6 px-2 sm:px-0">
+          <Suspense fallback={<Spinner label="Mencari episode..." />}>
+            <WatchAnime
+              key={anime.mal_id}
+              anime={anime}
+              episodeSlug={searchParams.get("ep")}
+              onSelectEpisode={(ep) =>
+                setSearchParams(
+                  ep ? { tab: "nonton", ep } : { tab: "nonton" },
+                  { replace: true },
+                )
+              }
+            />
+          </Suspense>
         </div>
       )}
 
