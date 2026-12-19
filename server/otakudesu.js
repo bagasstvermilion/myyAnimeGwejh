@@ -5,7 +5,7 @@ import { load } from 'cheerio'
 // come from otakudesu-be, (c) 2025 Rizky Haksono, MIT — see
 // LICENSE-otakudesu-be.
 
-const BASE_URL = (process.env.OTAKUDESU_BASE_URL || 'https://otakudesu.blog').replace(/\/+$/, '')
+const BASE_URL = (process.env.OTAKUDESU_BASE_URL || 'https://otakudesu.show').replace(/\/+$/, '')
 
 const USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36'
@@ -245,8 +245,8 @@ const MAX_REDIRECTS = 3
 const EMBED_CHECK_TIMEOUT_MS = 10000
 
 // will a browser show this page inside another site? Servers that refuse
-// would only ever be a blank frame. Unknown counts as yes: the tab always
-// offers opening the video separately too.
+// would only ever be a blank frame. Unknown counts as yes: another server can
+// be picked if it stays blank.
 async function isEmbeddable(start) {
   try {
     let url = start

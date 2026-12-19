@@ -33,8 +33,47 @@ export function watchErrorMessage(error, fallback) {
 // every title Otakudesu has, as [{ title, slug }]. Its search can't be used
 // to find an anime: it returns nothing for AniList-style season names
 // ("Jujutsu Kaisen 2nd Season").
-export function getCatalog() {
+function getCatalog() {
   return apiFetch({ op: 'catalog' })
+}
+
+// the catalog barely changes within a visit and is the biggest response
+export const CATALOG_STALE_MS = 1000 * 60 * 60 * 6
+
+export const catalogQuery = {
+  queryKey: ['otakudesuCatalog'],
+  queryFn: getCatalog,
+  staleTime: CATALOG_STALE_MS,
+  gcTime: CATALOG_STALE_MS,
+}
+
+// where the "Nonton" tab keeps which title an anime turned out to be (see
+// findTitle)
+export function titleQueryKey(animeId) {
+  return ['otakudesuTitle', animeId]
+}
+
+// which Otakudesu title the user picked for an anime, when the automatic
+// match was wrong or missing
+function pickKey(animeId) {
+  return `otakudesuPick:${animeId}`
+}
+
+export function readPick(animeId) {
+  try {
+    return localStorage.getItem(pickKey(animeId))
+  } catch {
+    return null
+  }
+}
+
+export function savePick(animeId, slug) {
+  try {
+    if (slug) localStorage.setItem(pickKey(animeId), slug)
+    else localStorage.removeItem(pickKey(animeId))
+  } catch {
+    // private mode — the choice just won't be remembered
+  }
 }
 
 // → { title, japanese_title, release_date, duration, episodes }
@@ -47,12 +86,17 @@ export function getWatchDetail(slug) {
 // tab instead
 const REJECTS_SANDBOX = ['vidhide', 'filelions']
 
+// names of the servers that mostly allow only Otakudesu's own domains to frame
+// them. Not all do, so this only decides which to try later.
+const USUALLY_BLOCKED = /desu|^otaku|^od|^moe|^nekoclouds$|^pdrain$/
+
 const QUALITY_ORDER = ['480p', '720p', '1080p', '360p']
 
 // MEGA plays embedded, the sandbox-rejecting ones never do, the rest vary
 function providerRank({ provider }) {
   if (provider === 'mega') return 0
-  return REJECTS_SANDBOX.includes(provider) ? 2 : 1
+  if (REJECTS_SANDBOX.includes(provider)) return 3
+  return USUALLY_BLOCKED.test(provider) ? 2 : 1
 }
 
 function qualityRank({ quality }) {
@@ -68,7 +112,9 @@ function byPreference(a, b) {
 
 export async function getEpisode(slug) {
   const { title, mirrors } = await apiFetch({ op: 'episode', slug })
-  return { title, mirrors: [...mirrors].sort(byPreference) }
+  // the ones that never play here are only listed when there's nothing else
+  const playable = mirrors.filter((m) => !REJECTS_SANDBOX.includes(m.provider))
+  return { title, mirrors: (playable.length ? playable : [...mirrors]).sort(byPreference) }
 }
 
 // → { mirror, url, embeddable }; `embeddable: false` means the server won't

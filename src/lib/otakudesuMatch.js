@@ -65,17 +65,40 @@ export function parseTitle(title) {
   return { base, season, part }
 }
 
+// a parsed title plus the forms of its base name that comparing needs
+function prepareTitle(title) {
+  const parsed = parseTitle(title)
+  return {
+    ...parsed,
+    words: new Set(parsed.base.split(' ')),
+    compact: parsed.base.replaceAll(' ', ''),
+  }
+}
+
+// preparing ~2000 titles is most of the work of a match, and every card on a
+// page is matched against the same catalog — so it's done once per catalog
+const preparedCatalogs = new WeakMap()
+
+function prepareCatalog(catalog) {
+  let prepared = preparedCatalogs.get(catalog)
+  if (!prepared) {
+    prepared = catalog
+      .map((entry) => ({ entry, parsed: prepareTitle(entry.title) }))
+      .filter(({ parsed }) => parsed.base)
+    preparedCatalogs.set(catalog, prepared)
+  }
+  return prepared
+}
+
 function similarity(a, b) {
-  const wordsA = new Set(a.split(' '))
-  const wordsB = new Set(b.split(' '))
   let shared = 0
-  for (const w of wordsA) if (wordsB.has(w)) shared += 1
-  return (2 * shared) / (wordsA.size + wordsB.size)
+  for (const w of a.words) if (b.words.has(w)) shared += 1
+  return (2 * shared) / (a.words.size + b.words.size)
 }
 
 // spacing varies with the romanization ("Go-toubun" / "Gotoubun")
 function sameBase(a, b) {
-  return a === b || a.replaceAll(' ', '') === b.replaceAll(' ', '')
+  return a.compact === b.compact
 }
 
 // true when one title is the other plus a subtitle: "kimetsu no yaiba" /
@@ -95,8 +118,8 @@ function isLatin(name) {
 //   related    — entries from the same franchise (findTitle tells them apart)
 //   candidates — the closest titles to offer the user, best first
 export function matchAnime(anime, catalog) {
-  const main = [anime.title, anime.title_english].filter(Boolean).filter(isLatin).map(parseTitle)
-  const extra = (anime.synonyms ?? []).filter(Boolean).filter(isLatin).map(parseTitle)
+  const main = [anime.title, anime.title_english].filter(Boolean).filter(isLatin).map(prepareTitle)
+  const extra = (anime.synonyms ?? []).filter(Boolean).filter(isLatin).map(prepareTitle)
   const names = [...main, ...extra].filter((n) => n.base)
 
   // AniList often numbers a season in only one of its names
@@ -116,26 +139,24 @@ export function matchAnime(anime, catalog) {
   const subtitled = []
   const scored = []
 
-  for (const entry of catalog) {
-    const parsed = parseTitle(entry.title)
-    if (!parsed.base) continue
+  for (const { entry, parsed } of prepareCatalog(catalog)) {
     const entrySeason = parsed.season ?? 1
     const entryPart = parsed.part ?? 1
     const sameNumber = entrySeason === season && entryPart === part
 
     let best = 0
     for (const name of names) {
-      if (sameBase(name.base, parsed.base)) {
+      if (sameBase(name, parsed)) {
         best = 1
         break
       }
-      best = Math.max(best, similarity(name.base, parsed.base) * 0.95)
+      best = Math.max(best, similarity(name, parsed) * 0.95)
     }
 
     if (
       main.some(
         (n) =>
-          sameBase(n.base, parsed.base) &&
+          sameBase(n, parsed) &&
           (n.season ?? 1) === entrySeason &&
           (n.part ?? 1) === entryPart,
       )

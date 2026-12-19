@@ -1,6 +1,9 @@
+import { useStreamableIds } from '../lib/useStreamableIds'
 import AnimeCard from './AnimeCard'
 
 export default function AnimeGrid({ animeList, showRank = false, rankOffset = 0, rankIcon = null }) {
+  const streamableIds = useStreamableIds(animeList)
+
   if (!animeList?.length) return null
 
   return (
@@ -11,6 +14,7 @@ export default function AnimeGrid({ animeList, showRank = false, rankOffset = 0,
           anime={anime}
           rank={showRank ? rankOffset + i + 1 : null}
           rankIcon={rankIcon}
+          streamable={streamableIds.has(anime.mal_id)}
         />
       ))}
     </div>
