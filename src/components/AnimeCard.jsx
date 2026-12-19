@@ -1,6 +1,29 @@
 import { Link } from 'react-router-dom'
 
-export default function AnimeCard({ anime, rank, rankIcon }) {
+function PlayBadge() {
+  return (
+    <span
+      role="img"
+      aria-label="Bisa streaming"
+      title="Bisa streaming"
+      className="ml-auto shrink-0 text-violet-600"
+    >
+      <svg viewBox="0 0 24 24" fill="none" className="block h-4 w-4 sm:h-5 sm:w-5" aria-hidden>
+        <circle cx="12" cy="12" r="10.75" stroke="currentColor" strokeWidth="1.75" />
+        {/* a bit right of center, where a triangle looks centered */}
+        <path
+          d="M10 8v8l6-4z"
+          fill="currentColor"
+          stroke="currentColor"
+          strokeWidth="1.25"
+          strokeLinejoin="round"
+        />
+      </svg>
+    </span>
+  )
+}
+
+export default function AnimeCard({ anime, rank, rankIcon, streamable = false }) {
   const title = anime.title_english || anime.title
   const image = anime.images?.webp?.image_url || anime.images?.jpg?.image_url
 
@@ -24,13 +47,15 @@ export default function AnimeCard({ anime, rank, rankIcon }) {
           <h3 className="line-clamp-2 min-h-[2rem] text-xs font-medium leading-snug text-zinc-900 sm:min-h-[2.5rem] sm:text-sm">
             {title}
           </h3>
-          <div className="mt-auto flex items-center gap-2 text-[10px] text-zinc-400 sm:text-xs">
+          {/* as tall as the play badge, so cards without one don't end up shorter */}
+          <div className="mt-auto flex min-h-4 items-center gap-2 text-[10px] text-zinc-400 sm:min-h-5 sm:text-xs">
             {anime.score && (
-              <span className="flex items-center gap-1 font-medium text-amber-500">
+              <span className="flex shrink-0 items-center gap-1 font-medium text-amber-500">
                 ★ {anime.score}
               </span>
             )}
-            {anime.type && <span>{anime.type}</span>}
+            {anime.type && <span className="min-w-0 truncate">{anime.type}</span>}
+            {streamable && <PlayBadge />}
           </div>
         </div>
       </Link>

@@ -9,6 +9,7 @@ const MEDIA_FIELDS = `
     english
     native
   }
+  synonyms
   coverImage {
     large
     extraLarge
@@ -419,7 +420,6 @@ export async function getAnimeById(id) {
     query ($id: Int) {
       Media(id: $id, type: ANIME) {
         ${MEDIA_FIELDS}
-        synonyms
         externalLinks {
           site
           url

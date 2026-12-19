@@ -1,20 +1,21 @@
 import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  getCatalog,
+  CATALOG_STALE_MS,
+  catalogQuery,
   getEpisode,
   getWatchDetail,
+  readPick,
   resolveBestMirror,
   resolveMirror,
+  savePick,
+  titleQueryKey,
   watchErrorMessage,
 } from "../lib/otakudesu";
 import { findTitle, matchAnime } from "../lib/otakudesuMatch";
 import { fuzzyFilter } from "../lib/fuzzySearch";
 import { gradientBorderStyle } from "../lib/gradientBorder";
 import Spinner from "./Spinner";
-
-// the catalog barely changes within a visit and is the biggest response
-const CATALOG_STALE_MS = 1000 * 60 * 60 * 6;
 
 const DETAIL_STALE_MS = 1000 * 60 * 5;
 
@@ -33,29 +34,6 @@ function detailQuery(slug) {
 // site's own tab somewhere else
 const PLAYER_SANDBOX =
   "allow-scripts allow-same-origin allow-forms allow-presentation";
-
-// which Otakudesu title the user picked for an anime, when the automatic
-// match was wrong or missing
-function pickKey(animeId) {
-  return `otakudesuPick:${animeId}`;
-}
-
-function readPick(animeId) {
-  try {
-    return localStorage.getItem(pickKey(animeId));
-  } catch {
-    return null;
-  }
-}
-
-function savePick(animeId, slug) {
-  try {
-    if (slug) localStorage.setItem(pickKey(animeId), slug);
-    else localStorage.removeItem(pickKey(animeId));
-  } catch {
-    // private mode — the choice just won't be remembered
-  }
-}
 
 function ErrorNote({ message, onRetry }) {
   return (
@@ -112,9 +90,6 @@ function TitlePicker({
   onReset,
 }) {
   const [query, setQuery] = useState("");
-  // with nothing similar in the catalog, searching it rarely helps — so the
-  // search box stays out of the way until asked for
-  const [searching, setSearching] = useState(candidates.length > 0);
   const text = query.trim();
 
   const results = useMemo(() => {
@@ -130,9 +105,7 @@ function TitlePicker({
     <div className="max-w-xl">
       <div className="flex items-center justify-between gap-3">
         <h2 className="font-display text-base font-semibold text-zinc-900 sm:text-lg">
-          {candidates.length
-            ? "Pilih judul yang sesuai"
-            : "Anime ini belum tersedia"}
+          Pilih judul yang sesuai
         </h2>
         <div className="flex shrink-0 gap-4">
           {onReset && (
@@ -156,30 +129,19 @@ function TitlePicker({
         </div>
       </div>
       <p className="mt-1 text-xs text-zinc-500 sm:text-sm">
-        {candidates.length
-          ? "Penulisan judulnya bisa beda dari halaman ini. Cek season-nya juga ya. Kalau gak ada yang pas, berarti belum tersedia."
-          : "Gak ada judul yang mirip di katalog streaming."}
+        Penulisan judulnya bisa beda dari halaman ini. Cek season-nya juga ya.
+        Kalau gak ada yang pas, berarti belum tersedia.
       </p>
 
-      {searching ? (
-        <input
-          type="text"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Cari judul lain..."
-          aria-label="Cari judul"
-          // text-base on mobile stops iOS Safari zooming in on focus
-          className="mt-4 w-full rounded-full border border-zinc-200 bg-white px-4 py-2 text-base text-zinc-900 placeholder-zinc-400 outline-none focus:border-violet-400 focus:ring-2 focus:ring-violet-100 sm:text-sm"
-        />
-      ) : (
-        <button
-          type="button"
-          onClick={() => setSearching(true)}
-          className="mt-2 cursor-pointer text-xs text-violet-600 transition hover:opacity-70 sm:text-sm"
-        >
-          Cari manual di katalog
-        </button>
-      )}
+      <input
+        type="text"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+        placeholder="Cari judul lain..."
+        aria-label="Cari judul"
+        // text-base on mobile stops iOS Safari zooming in on focus
+        className="mt-4 w-full rounded-full border border-zinc-200 bg-white px-4 py-2 text-base text-zinc-900 placeholder-zinc-400 outline-none focus:border-violet-400 focus:ring-2 focus:ring-violet-100 sm:text-sm"
+      />
 
       {results.length ? (
         <ul className="mt-3 space-y-2">
@@ -327,20 +289,6 @@ function Player({ episodeSlug }) {
               </button>
             ))}
           </div>
-          {playing && (
-            <p className="mt-3 text-xs text-zinc-400">
-              Videonya gak muncul? Ganti server atau{" "}
-              <a
-                href={player.data.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-violet-600 transition hover:opacity-70"
-              >
-                buka di tab baru
-              </a>
-              .
-            </p>
-          )}
         </div>
       )}
     </div>
@@ -353,12 +301,7 @@ export default function WatchAnime({ anime, episodeSlug, onSelectEpisode }) {
   const [picked, setPicked] = useState(() => readPick(anime.mal_id));
   const [picking, setPicking] = useState(false);
 
-  const catalog = useQuery({
-    queryKey: ["otakudesuCatalog"],
-    queryFn: getCatalog,
-    staleTime: CATALOG_STALE_MS,
-    gcTime: CATALOG_STALE_MS,
-  });
+  const catalog = useQuery(catalogQuery);
 
   const matches = useMemo(
     () => catalog.data && matchAnime(anime, catalog.data),
@@ -368,7 +311,7 @@ export default function WatchAnime({ anime, episodeSlug, onSelectEpisode }) {
   // the user's own pick is final; otherwise work out which title this is
   const queryClient = useQueryClient();
   const found = useQuery({
-    queryKey: ["otakudesuTitle", anime.mal_id],
+    queryKey: titleQueryKey(anime.mal_id),
     queryFn: () =>
       findTitle(anime, matches, (s) => queryClient.fetchQuery(detailQuery(s))),
     enabled: Boolean(matches) && !picked,
@@ -414,6 +357,14 @@ export default function WatchAnime({ anime, episodeSlug, onSelectEpisode }) {
           (a) => !found.data?.ruledOut.includes(a.slug),
         );
 
+    if (!picking && !candidates.length) {
+      return (
+        <p className="py-10 text-center text-sm text-zinc-400">
+          Anime ini belum tersedia.
+        </p>
+      );
+    }
+
     return (
       <TitlePicker
         key={picking ? "change" : "choose"}
@@ -428,16 +379,6 @@ export default function WatchAnime({ anime, episodeSlug, onSelectEpisode }) {
     );
   }
 
-  const changeTitle = (
-    <button
-      type="button"
-      onClick={() => setPicking(true)}
-      className="shrink-0 cursor-pointer text-xs text-violet-600 transition hover:opacity-70 sm:text-sm"
-    >
-      Judul salah? Ganti
-    </button>
-  );
-
   if (!detail.data) {
     return (
       <div>
@@ -448,7 +389,15 @@ export default function WatchAnime({ anime, episodeSlug, onSelectEpisode }) {
           )}
           onRetry={slug ? detail.refetch : found.refetch}
         />
-        <div className="text-center">{changeTitle}</div>
+        <div className="text-center">
+          <button
+            type="button"
+            onClick={() => setPicking(true)}
+            className="cursor-pointer text-xs text-violet-600 transition hover:opacity-70 sm:text-sm"
+          >
+            Judul salah? Ganti
+          </button>
+        </div>
       </div>
     );
   }
@@ -458,59 +407,50 @@ export default function WatchAnime({ anime, episodeSlug, onSelectEpisode }) {
   const current = episodes.find((e) => e.slug === episodeSlug) ?? null;
 
   return (
-    <div>
-      <div className="mb-4 flex items-center justify-between gap-3">
-        <p className="min-w-0 truncate text-xs text-zinc-500 sm:text-sm">
-          {detail.data.title}
-        </p>
-        {changeTitle}
-      </div>
+    <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
+      {current ? (
+        <Player key={current.slug} episodeSlug={current.slug} />
+      ) : (
+        <div className="flex aspect-video w-full items-center justify-center rounded-2xl bg-white px-6 text-center text-sm text-zinc-400 ring-1 ring-zinc-100">
+          {episodes.length
+            ? "Pilih episode buat mulai nonton."
+            : "Belum ada episode yang rilis."}
+        </div>
+      )}
 
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
-        {current ? (
-          <Player key={current.slug} episodeSlug={current.slug} />
-        ) : (
-          <div className="flex aspect-video w-full items-center justify-center rounded-2xl bg-white px-6 text-center text-sm text-zinc-400 ring-1 ring-zinc-100">
-            {episodes.length
-              ? "Pilih episode buat mulai nonton."
-              : "Belum ada episode yang rilis."}
-          </div>
-        )}
-
-        {episodes.length > 0 && (
-          <div>
-            <h3 className="mb-3 text-sm font-semibold text-zinc-900">
-              Episode ({episodes.length})
-            </h3>
-            <ul className="grid max-h-[420px] grid-cols-[repeat(auto-fill,minmax(3.25rem,1fr))] gap-2 overflow-y-auto overscroll-contain p-1 [scrollbar-color:#ddd6fe_transparent] [scrollbar-width:thin]">
-              {episodes.map((e) => {
-                const active = e.slug === current?.slug;
-                return (
-                  <li
-                    key={e.slug}
-                    // numbers fit a cell; titles (movies, specials) need a row
-                    className={e.label.length > 5 ? "col-span-full" : ""}
+      {episodes.length > 0 && (
+        <div>
+          <h3 className="mb-3 text-sm font-semibold text-zinc-900">
+            Episode ({episodes.length})
+          </h3>
+          <ul className="grid max-h-[420px] grid-cols-[repeat(auto-fill,minmax(3.25rem,1fr))] gap-2 overflow-y-auto overscroll-contain p-1 [scrollbar-color:#ddd6fe_transparent] [scrollbar-width:thin]">
+            {episodes.map((e) => {
+              const active = e.slug === current?.slug;
+              return (
+                <li
+                  key={e.slug}
+                  // numbers fit a cell; titles (movies, specials) need a row
+                  className={e.label.length > 5 ? "col-span-full" : ""}
+                >
+                  <button
+                    type="button"
+                    onClick={() => onSelectEpisode(e.slug)}
+                    title={e.title}
+                    aria-current={active ? "true" : undefined}
+                    className={`w-full cursor-pointer rounded-xl px-2 py-2 text-sm font-medium ring-1 transition hover:ring-violet-300 ${
+                      active
+                        ? "bg-violet-50 text-violet-700 ring-violet-400"
+                        : "bg-white text-zinc-700 ring-zinc-100"
+                    }`}
                   >
-                    <button
-                      type="button"
-                      onClick={() => onSelectEpisode(e.slug)}
-                      title={e.title}
-                      aria-current={active ? "true" : undefined}
-                      className={`w-full cursor-pointer rounded-xl px-2 py-2 text-sm font-medium ring-1 transition hover:ring-violet-300 ${
-                        active
-                          ? "bg-violet-50 text-violet-700 ring-violet-400"
-                          : "bg-white text-zinc-700 ring-zinc-100"
-                      }`}
-                    >
-                      {e.label}
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-        )}
-      </div>
+                    {e.label}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
     </div>
   );
 }
