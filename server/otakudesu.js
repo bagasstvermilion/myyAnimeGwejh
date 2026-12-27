@@ -5,7 +5,7 @@ import { load } from 'cheerio'
 // come from otakudesu-be, (c) 2025 Rizky Haksono, MIT — see
 // LICENSE-otakudesu-be.
 
-const BASE_URL = (process.env.OTAKUDESU_BASE_URL || 'https://otakudesu.show').replace(/\/+$/, '')
+const BASE_URL = (process.env.OTAKUDESU_BASE_URL || 'https://otakudesu.host').replace(/\/+$/, '')
 
 const USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36'

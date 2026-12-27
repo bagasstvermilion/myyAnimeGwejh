@@ -248,7 +248,10 @@ async function searchMedia(query, page, { genre, format }) {
           search: $search
           type: ANIME
           isAdult: false
-          sort: SEARCH_MATCH
+          # every result already contains the words; by closeness alone, an
+          # obscure title that merely includes them could come before the
+          # anime people are actually looking for
+          sort: POPULARITY_DESC
           genre_in: $genre
           format_in: $format
         ) {
